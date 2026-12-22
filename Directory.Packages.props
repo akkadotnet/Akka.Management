@@ -115,11 +115,15 @@
        genuinely-patched versions per the GitHub advisory DB:
          MessagePack   2.5.192 (high), 2.5.302 (moderate, GHSA-qhrr-8q5h-9q3h) -> 2.5.307
          Scriban.Signed 5.5.0  (critical; fixed 7.0.0, DoS fixed 7.2.0) -> 7.2.6
-         SSH.NET       2024.2.0 (high; fixed 2026.0.0) -> 2026.0.0 -->
+         SSH.NET       2024.2.0 (high; fixed 2026.0.0) -> 2026.0.0
+         YamlDotNet    8.1.0, 16.3.0, 18.1.0 (high, GHSA-r5w3-c3gf-w53h; fixed 18.1.2) -> 18.1.2.
+           Unlike the others, this one also reaches the Kubernetes libraries (via KubernetesClient)
+           and Akka.Aspire.Hosting (via Aspire.Hosting), so those packages now depend on it directly. -->
   <ItemGroup>
     <PackageVersion Include="MessagePack" Version="2.5.307" />
     <PackageVersion Include="Scriban.Signed" Version="7.2.6" />
     <PackageVersion Include="SSH.NET" Version="2026.0.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!-- Other packages -->
