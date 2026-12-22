@@ -40,5 +40,6 @@
   <ItemGroup>
     <PackageReference Include="Scriban.Signed" />
     <PackageReference Include="SSH.NET" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 </Project>

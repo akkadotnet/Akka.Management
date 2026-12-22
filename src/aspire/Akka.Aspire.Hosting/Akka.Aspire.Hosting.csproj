@@ -27,5 +27,6 @@
   <!-- Security: override vulnerable transitive dependency with a patched version (version pinned centrally in Directory.Packages.props). -->
   <ItemGroup>
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 </Project>
