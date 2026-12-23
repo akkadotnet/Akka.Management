@@ -1,3 +1,10 @@
+#### 1.5.76 December 23rd 2026 ####
+
+* Update to [Akka.NET v1.5.76](https://github.com/akkadotnet/akka.net/releases/tag/1.5.76) and Akka.Hosting 1.5.76.
+* **Security: YamlDotNet is pinned to 18.1.2** to clear [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) (high: a deeply nested YAML document can exhaust the stack). `Akka.Discovery.KubernetesApi` and `Akka.Coordination.KubernetesApi` brought in YamlDotNet 16.3.0 through `KubernetesClient`, and `Akka.Aspire.Hosting` brought in 18.1.0 through `Aspire.Hosting`. All three now depend on 18.1.2 directly, so applications that treat NuGet audit warnings as errors (`NU1903`) restore again. ([#3525](https://github.com/akkadotnet/Akka.Management/pull/3525))
+* Raised Aspire to 13.6.5 and pinned MessagePack to 2.5.307 to clear the advisories GHSA-qhrr-8q5h-9q3h and GHSA-f7vh-h5g3-7jrh. ([#3503](https://github.com/akkadotnet/Akka.Management/pull/3503), [#3517](https://github.com/akkadotnet/Akka.Management/pull/3517))
+* NuGet publishing moves to GitHub Actions trusted publishing, replacing the Windows release pipeline. ([#3501](https://github.com/akkadotnet/Akka.Management/pull/3501))
+
 #### 1.5.73 October 5th 2026 ####
 
 * Update to [Akka.NET v1.5.73](https://github.com/akkadotnet/akka.net/releases/tag/1.5.73)
