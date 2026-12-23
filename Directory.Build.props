@@ -2,11 +2,10 @@
   <PropertyGroup>
     <Copyright>Copyright © 2013-$([System.DateTime]::Now.Year) Akka.NET Team</Copyright>
     <Authors>Akka.NET Team</Authors>
-    <VersionPrefix>1.6.0-beta5</VersionPrefix>
-    <PackageReleaseNotes>* Built against [Akka.NET v1.6.0-beta5](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-beta5) and Akka.Hosting 1.6.0-beta5.
-* Bumped to Akka.NET 1.6.0-beta4 in [#3502](https://github.com/akkadotnet/Akka.Management/pull/3502), which also raised Aspire to 13.6.4 and pinned MessagePack to 2.5.307 to clear the NU1902 advisory (GHSA-qhrr-8q5h-9q3h). Warnings are errors here, so the build failed without it.
-* NuGet publishing moves to GitHub Actions trusted publishing, replacing the Windows release pipeline. ([#3500](https://github.com/akkadotnet/Akka.Management/pull/3500))
-* Bumped to Akka.NET and Akka.Hosting 1.6.0-beta5 in [#3504](https://github.com/akkadotnet/Akka.Management/pull/3504). No other pins needed changing: beta5 keeps the MessagePack 3.1.12 and Google.Protobuf 3.36.2 that beta4 brought in.</PackageReleaseNotes>
+    <VersionPrefix>1.6.0-beta10</VersionPrefix>
+    <PackageReleaseNotes>* Built against [Akka.NET v1.6.0-beta10](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-beta10) and Akka.Hosting 1.6.0-beta10. No source changes were needed. Akka.NET 1.6.0-beta10 changes the default `Ask` timeout from infinite to 5 seconds; read its release notes before upgrading.
+* **Security: YamlDotNet is pinned to 18.1.2** to clear [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) (high: a deeply nested YAML document can exhaust the stack). `Akka.Discovery.KubernetesApi` and `Akka.Coordination.KubernetesApi` brought in YamlDotNet 16.3.0 through `KubernetesClient`, and `Akka.Aspire.Hosting` brought in 18.1.0 through `Aspire.Hosting`. All three now depend on 18.1.2 directly, so applications that treat NuGet audit warnings as errors (`NU1903`) restore again. ([#3526](https://github.com/akkadotnet/Akka.Management/pull/3526))
+* Raised Aspire to 13.6.5 to clear the advisory GHSA-f7vh-h5g3-7jrh. ([#3516](https://github.com/akkadotnet/Akka.Management/pull/3516))</PackageReleaseNotes>
     <PackageIcon>akkalogo.png</PackageIcon>
     <PackageProjectUrl>https://github.com/akkadotnet/Akka.Management</PackageProjectUrl>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

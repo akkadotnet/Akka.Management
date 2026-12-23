@@ -1,3 +1,9 @@
+#### 1.6.0-beta10 December 23rd 2026 ####
+
+* Built against [Akka.NET v1.6.0-beta10](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-beta10) and Akka.Hosting 1.6.0-beta10. No source changes were needed. Akka.NET 1.6.0-beta10 changes the default `Ask` timeout from infinite to 5 seconds; read its release notes before upgrading.
+* **Security: YamlDotNet is pinned to 18.1.2** to clear [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) (high: a deeply nested YAML document can exhaust the stack). `Akka.Discovery.KubernetesApi` and `Akka.Coordination.KubernetesApi` brought in YamlDotNet 16.3.0 through `KubernetesClient`, and `Akka.Aspire.Hosting` brought in 18.1.0 through `Aspire.Hosting`. All three now depend on 18.1.2 directly, so applications that treat NuGet audit warnings as errors (`NU1903`) restore again. ([#3526](https://github.com/akkadotnet/Akka.Management/pull/3526))
+* Raised Aspire to 13.6.5 to clear the advisory GHSA-f7vh-h5g3-7jrh. ([#3516](https://github.com/akkadotnet/Akka.Management/pull/3516))
+
 #### 1.6.0-beta5 November 4th 2026 ####
 
 * Built against [Akka.NET v1.6.0-beta5](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-beta5) and Akka.Hosting 1.6.0-beta5.
