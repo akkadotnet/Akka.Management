@@ -26,4 +26,10 @@
     <ItemGroup>
       <InternalsVisibleTo Include="Akka.Discovery.KubernetesApi.Tests" />
     </ItemGroup>
+
+  <!-- Security: override the YamlDotNet version pulled transitively via KubernetesClient
+       (YamlDotNet below 18.1.2, advisory GHSA-r5w3-c3gf-w53h; version pinned in Directory.Packages.props). -->
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
 </Project>
