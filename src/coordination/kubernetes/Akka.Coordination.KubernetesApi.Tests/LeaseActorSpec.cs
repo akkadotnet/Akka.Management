@@ -6,6 +6,7 @@
 //-----------------------------------------------------------------------
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Akka.Actor;
 using Akka.Configuration;
@@ -89,7 +90,7 @@ namespace Akka.Coordination.KubernetesApi.Tests
                 UpdateProbe.ExpectMsg((OwnerName, CurrentVersion));
             
                 // too slow, could have already timed out
-                await Task.Delay(LeaseSettings.TimeoutSettings.HeartbeatTimeout * 2);
+                Clock.Advance(LeaseSettings.TimeoutSettings.HeartbeatTimeout * 2);
                 IncrementVersion();
                 UpdateProbe.Reply(
                     new Right<LeaseResource, LeaseResource>(
@@ -325,7 +326,7 @@ namespace Akka.Coordination.KubernetesApi.Tests
                 ExpectHeartBeat();
                 Assert.True(Granted.Value);
 
-                // With retry logic, multiple failures are needed to exhaust the TTL window
+                // One failure is retried; a failure after the TTL has passed releases the lease
                 HeartBeatFailure();
                 Assert.False(Granted.Value);
             });
@@ -345,7 +346,7 @@ namespace Akka.Coordination.KubernetesApi.Tests
                 ExpectHeartBeat();
                 Assert.True(Granted.Value);
 
-                // With retry logic, drive failures until TTL expires and callback fires
+                // One failure is retried; a failure after the TTL has passed releases the lease and fires the callback
                 DriveHeartBeatFailures(failure);
                 AwaitAssert(() =>
                 {
@@ -527,6 +528,10 @@ namespace Akka.Coordination.KubernetesApi.Tests
                 UpdateProbe.Reply(
                     new Left<LeaseResource, LeaseResource>(
                         new LeaseResource(OwnerName, CurrentVersion, CurrentTime)));
+
+                // The next heartbeat, on the version from the conflict, shows the actor has handled the
+                // conflict and kept the lease; only then do the assertions below say anything about it.
+                await UpdateProbe.ExpectMsgAsync((OwnerName, CurrentVersion));
 
                 // Callback should NOT be called — we still own the lease
                 Assert.False(callbackCalled);
@@ -801,9 +806,7 @@ namespace Akka.Coordination.KubernetesApi.Tests
                     CurrentVersion,
                     CurrentTime - LeaseSettings.TimeoutSettings.HeartbeatTimeout * 2));
                 // Confirm the renewal write first: its arrival deterministically proves the actor took
-                // the granting/write path (rather than granting from cache). Then keep the "not granted
-                // yet" wait to HeartbeatInterval so it does not burn the actor's own HeartbeatTimeout/2
-                // operation-duration budget -- the longer HeartbeatTimeout/3 wait here flaked on slow CI.
+                // the granting/write path (rather than granting from cache).
                 UpdateProbe.ExpectMsg((OwnerName, CurrentVersion)); // Update time
                 SenderProbe.ExpectNoMsg(LeaseSettings.TimeoutSettings.HeartbeatInterval); // not granted yet
                 IncrementVersion();
@@ -857,6 +860,12 @@ namespace Akka.Coordination.KubernetesApi.Tests
 
         private AtomicBoolean? _granted;
         protected AtomicBoolean Granted => _granted ?? throw new Exception("Not initialized");
+
+        // The LeaseActor's time budgets (lease TTL, heartbeat retry window, operation duration) read this
+        // clock, not the wall clock. It only moves when a test calls Advance, so a slow or stalled machine
+        // cannot push the actor onto a different path than the one the test drives.
+        private ManualClock? _clock;
+        protected ManualClock Clock => _clock ?? throw new Exception("Not initialized");
 
         private IActorRef? _underTest;
         protected IActorRef UnderTest => _underTest ?? throw new Exception("Not initialized");
@@ -922,9 +931,10 @@ namespace Akka.Coordination.KubernetesApi.Tests
             _mockKubernetesApi = new MockKubernetesApi(LeaseProbe.Ref, UpdateProbe.Ref);
             _granted = new AtomicBoolean();
             _senderProbe = CreateTestProbe();
+            var clock = _clock = new ManualClock();
 
             _underTest?.Tell(PoisonPill.Instance);
-            _underTest = Sys.ActorOf(LeaseActor.Props(_mockKubernetesApi, LeaseSettings, LeaseName, Granted));
+            _underTest = Sys.ActorOf(LeaseActor.Props(_mockKubernetesApi, LeaseSettings, LeaseName, Granted, () => clock.UtcNow));
         }
 
         private void Reset()
@@ -940,6 +950,7 @@ namespace Akka.Coordination.KubernetesApi.Tests
             _underTest = null;
             _mockKubernetesApi = null;
             _granted = null;
+            _clock = null;
         }
 
         protected string CurrentVersion => CurrentVersionCount.ToString();
@@ -947,7 +958,7 @@ namespace Akka.Coordination.KubernetesApi.Tests
         protected void IncrementVersion()
             => CurrentVersionCount++;
 
-        protected DateTime CurrentTime => DateTime.UtcNow;
+        protected DateTime CurrentTime => Clock.UtcNow;
 
         protected void ExpectHeartBeat()
         {
@@ -1075,13 +1086,25 @@ namespace Akka.Coordination.KubernetesApi.Tests
 
         protected void DriveHeartBeatFailures(Exception failure)
         {
-            while (Granted.Value)
-            {
-                UpdateProbe.ExpectMsg<(string, string)>(TimeSpan.FromSeconds(2));
-                UpdateProbe.Reply(new Status.Failure(failure));
-                Task.Delay(10).Wait();
-            }
+            // A failure while the lease TTL is still valid is retried: the actor heartbeats again and stays granted.
+            UpdateProbe.ExpectMsg((OwnerName, CurrentVersion));
+            UpdateProbe.Reply(new Status.Failure(failure));
+            UpdateProbe.ExpectMsg((OwnerName, CurrentVersion));
+            Assert.True(Granted.Value);
+
+            // Once a full TTL has passed since the last successful heartbeat, the next failure releases the lease.
+            Clock.Advance(LeaseSettings.TimeoutSettings.HeartbeatTimeout);
+            UpdateProbe.Reply(new Status.Failure(failure));
             AwaitAssert(() => Assert.False(Granted.Value));
         }
+    }
+
+    public sealed class ManualClock
+    {
+        private long _ticks = DateTime.UtcNow.Ticks;
+
+        public DateTime UtcNow => new(Interlocked.Read(ref _ticks), DateTimeKind.Utc);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
     }
 }
