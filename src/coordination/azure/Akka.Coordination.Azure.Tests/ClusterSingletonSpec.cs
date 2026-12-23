@@ -30,7 +30,21 @@ namespace Akka.Coordination.Azure.Tests
         
         private enum SingletonKey
         { }
-        
+
+        // Completes when the singleton manager logs the outcome of its lease request.
+        private sealed class LeaseLogListener : ReceiveActor
+        {
+            public LeaseLogListener(TaskCompletionSource<Done> leaseRequested)
+            {
+                Receive<Info>(info =>
+                {
+                    if (info.Message?.ToString()?.StartsWith("Acquire lease result") ?? false)
+                        leaseRequested.TrySetResult(Done.Instance);
+                });
+            }
+        }
+
+        private readonly TaskCompletionSource<Done> _leaseRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly string _connectionString;
         private readonly AzuriteFixture _fixture;
         
@@ -61,6 +75,11 @@ namespace Akka.Coordination.Azure.Tests
                     })
                 .AddStartup((system, registry) =>
                 {
+                    // Listen before the node joins: the singleton manager asks for its lease as soon as the node
+                    // is up, which can be before the test body runs.
+                    var listener = system.ActorOf(Props.Create(() => new LeaseLogListener(_leaseRequested)));
+                    system.EventStream.Subscribe(listener, typeof(Info));
+
                     var cluster = Cluster.Cluster.Get(system);
                     cluster.Join(cluster.SelfAddress);
                 });
@@ -69,9 +88,6 @@ namespace Akka.Coordination.Azure.Tests
         [Fact(DisplayName = "WithAzureLease and Cluster.Singleton should work")]
         public async Task ClusterSingletonWithAzureLeaseShouldWork()
         {
-            var probe = CreateTestProbe();
-            Sys.EventStream.Subscribe(probe, typeof(LogEvent));
-            
             var tcs = new TaskCompletionSource<Done>();
             var cluster = Cluster.Cluster.Get(Sys);
             cluster.RegisterOnMemberUp(() =>
@@ -83,7 +99,7 @@ namespace Akka.Coordination.Azure.Tests
             var singleton = ActorRegistry.Get<SingletonKey>();
             Assert.Equal("test", (await singleton.Ask("test")));
 
-            await probe.FishForMessageAsync(evt => evt is Info i && (i.Message?.ToString()?.StartsWith("Acquire lease result") ?? false));
+            await _leaseRequested.Task.WaitAsync(TimeSpan.FromSeconds(3));
         }
     }
 }
