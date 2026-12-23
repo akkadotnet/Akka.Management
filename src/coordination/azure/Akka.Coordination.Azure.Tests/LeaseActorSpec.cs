@@ -92,7 +92,7 @@ namespace Akka.Coordination.Azure.Tests
                 UpdateProbe.ExpectMsg((OwnerName, CurrentVersion));
             
                 // too slow, could have already timed out
-                await Task.Delay(LeaseSettings.TimeoutSettings.HeartbeatTimeout * 2);
+                Clock.Advance(LeaseSettings.TimeoutSettings.HeartbeatTimeout * 2);
                 IncrementVersion();
                 UpdateProbe.Reply(
                     new Right<LeaseResource, LeaseResource>(
@@ -328,7 +328,7 @@ namespace Akka.Coordination.Azure.Tests
                 ExpectHeartBeat();
                 Assert.True(Granted.Value);
 
-                // With retry logic, multiple failures are needed to exhaust the TTL window
+                // One failure is retried; a failure after the TTL has passed releases the lease
                 HeartBeatFailure();
                 Assert.False(Granted.Value);
             });
@@ -348,7 +348,7 @@ namespace Akka.Coordination.Azure.Tests
                 ExpectHeartBeat();
                 Assert.True(Granted.Value);
 
-                // With retry logic, drive failures until TTL expires and callback fires
+                // One failure is retried; a failure after the TTL has passed releases the lease and fires the callback
                 DriveHeartBeatFailures(failure);
                 AwaitAssert(() =>
                 {
@@ -530,6 +530,10 @@ namespace Akka.Coordination.Azure.Tests
                 UpdateProbe.Reply(
                     new Left<LeaseResource, LeaseResource>(
                         new LeaseResource(OwnerName, CurrentVersion, CurrentTime)));
+
+                // The next heartbeat, on the version from the conflict, shows the actor has handled the
+                // conflict and kept the lease; only then do the assertions below say anything about it.
+                await UpdateProbe.ExpectMsgAsync((OwnerName, CurrentVersion));
 
                 // Callback should NOT be called — we still own the lease
                 Assert.False(callbackCalled);
@@ -857,6 +861,12 @@ namespace Akka.Coordination.Azure.Tests
         private AtomicBoolean? _granted;
         protected AtomicBoolean Granted => _granted ?? throw new Exception("Not initialized");
 
+        // The LeaseActor's time budgets (lease TTL, heartbeat retry window, operation duration) read this
+        // clock, not the wall clock. It only moves when a test calls Advance, so a slow or stalled machine
+        // cannot push the actor onto a different path than the one the test drives.
+        private ManualClock? _clock;
+        protected ManualClock Clock => _clock ?? throw new Exception("Not initialized");
+
         private IActorRef? _underTest;
         protected IActorRef UnderTest => _underTest ?? throw new Exception("Not initialized");
 
@@ -921,9 +931,10 @@ namespace Akka.Coordination.Azure.Tests
             _mockAzureApi = new MockAzureApi(LeaseProbe.Ref, UpdateProbe.Ref);
             _granted = new AtomicBoolean();
             _senderProbe = CreateTestProbe();
+            var clock = _clock = new ManualClock();
 
             _underTest?.Tell(PoisonPill.Instance);
-            _underTest = Sys.ActorOf(LeaseActor.Props(_mockAzureApi, LeaseSettings, LeaseName, Granted));
+            _underTest = Sys.ActorOf(LeaseActor.Props(_mockAzureApi, LeaseSettings, LeaseName, Granted, () => clock.UtcNow));
         }
 
         private void Reset()
@@ -939,6 +950,7 @@ namespace Akka.Coordination.Azure.Tests
             _underTest = null;
             _mockAzureApi = null;
             _granted = null;
+            _clock = null;
         }
 
         protected ETag CurrentVersion => new ETag(CurrentVersionCount.ToString());
@@ -946,7 +958,7 @@ namespace Akka.Coordination.Azure.Tests
         protected void IncrementVersion()
             => CurrentVersionCount++;
 
-        protected DateTimeOffset CurrentTime => DateTimeOffset.UtcNow;
+        protected DateTimeOffset CurrentTime => new(Clock.UtcNow);
 
         protected void ExpectHeartBeat()
         {
@@ -1082,13 +1094,25 @@ namespace Akka.Coordination.Azure.Tests
         /// </summary>
         protected void DriveHeartBeatFailures(Exception failure)
         {
-            while (Granted.Value)
-            {
-                UpdateProbe.ExpectMsg<(string, ETag)>(TimeSpan.FromSeconds(2));
-                UpdateProbe.Reply(new Status.Failure(failure));
-                Task.Delay(10).Wait();
-            }
+            // A failure while the lease TTL is still valid is retried: the actor heartbeats again and stays granted.
+            UpdateProbe.ExpectMsg((OwnerName, CurrentVersion));
+            UpdateProbe.Reply(new Status.Failure(failure));
+            UpdateProbe.ExpectMsg((OwnerName, CurrentVersion));
+            Assert.True(Granted.Value);
+
+            // Once a full TTL has passed since the last successful heartbeat, the next failure releases the lease.
+            Clock.Advance(LeaseSettings.TimeoutSettings.HeartbeatTimeout);
+            UpdateProbe.Reply(new Status.Failure(failure));
             AwaitAssert(() => Assert.False(Granted.Value));
         }
+    }
+
+    public sealed class ManualClock
+    {
+        private long _ticks = DateTime.UtcNow.Ticks;
+
+        public DateTime UtcNow => new(Interlocked.Read(ref _ticks), DateTimeKind.Utc);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
     }
 }

@@ -93,12 +93,12 @@ namespace Akka.Coordination.Azure
                 IActorRef replyTo,
                 ETag version,
                 Action<Exception?> leaseLostCallback,
-                DateTime? operationStartTime = null)
+                DateTime operationStartTime)
             {
                 ReplyTo = replyTo;
                 Version = version;
                 LeaseLostCallback = leaseLostCallback;
-                OperationStartTime = operationStartTime ?? DateTime.UtcNow;
+                OperationStartTime = operationStartTime;
             }
 
             public IActorRef ReplyTo { get; }
@@ -109,11 +109,11 @@ namespace Akka.Coordination.Azure
         
         public sealed class GrantedVersion: IData
         {
-            public GrantedVersion(ETag version, Action<Exception?> leaseLostCallback, DateTime? lastSuccessfulHeartbeat = null)
+            public GrantedVersion(ETag version, Action<Exception?> leaseLostCallback, DateTime lastSuccessfulHeartbeat)
             {
                 Version = version;
                 LeaseLostCallback = leaseLostCallback;
-                LastSuccessfulHeartbeat = lastSuccessfulHeartbeat ?? DateTime.UtcNow;
+                LastSuccessfulHeartbeat = lastSuccessfulHeartbeat;
             }
 
             public ETag Version { get; }
@@ -198,8 +198,11 @@ namespace Akka.Coordination.Azure
             { }
         }
 
-        public static Props Props(IAzureApi client, LeaseSettings leaseSettings, string leaseName, AtomicBoolean granted)
-            => Actor.Props.Create(() => new LeaseActor(client, leaseSettings, leaseName, granted)); 
+        // utcNow is the clock for the actor's time budgets (lease TTL, heartbeat retry window, operation
+        // duration). It defaults to DateTime.UtcNow; tests pass a manual clock so those budgets do not depend
+        // on how fast the machine runs.
+        public static Props Props(IAzureApi client, LeaseSettings leaseSettings, string leaseName, AtomicBoolean granted, Func<DateTime>? utcNow = null)
+            => Actor.Props.Create(() => new LeaseActor(client, leaseSettings, leaseName, granted, utcNow)); 
         #endregion
 
         private readonly string _leaseName;
@@ -208,12 +211,14 @@ namespace Akka.Coordination.Azure
         private readonly ILoggingAdapter _log;
 
         private readonly TimeSpan _timeoutOffset;
+        private readonly Func<DateTime> _utcNow;
         
 #pragma warning disable 8618
-        public LeaseActor(IAzureApi client, LeaseSettings settings, string leaseName, AtomicBoolean granted)
+        public LeaseActor(IAzureApi client, LeaseSettings settings, string leaseName, AtomicBoolean granted, Func<DateTime>? utcNow = null)
 #pragma warning restore 8618
         {
             _client = client;
+            _utcNow = utcNow ?? (() => DateTime.UtcNow);
             _leaseName = leaseName;
             _timeoutOffset = settings.TimeoutSettings.HeartbeatTimeout - 
                              new TimeSpan(2 * settings.TimeoutSettings.HeartbeatInterval.Ticks);
@@ -251,7 +256,7 @@ namespace Akka.Coordination.Azure
                             .ContinueWith(task => new WriteResponse(task.Result))
                             .PipeTo(Self, failure: FlattenAggregateException);
                         return GoTo(Granting.Instance)
-                            .Using(new OperationInProgress(Sender, cleared.Version, acquire.LeaseLostCallback));
+                            .Using(new OperationInProgress(Sender, cleared.Version, acquire.LeaseLostCallback, _utcNow()));
                     default:
                         return null;
                 }
@@ -302,7 +307,7 @@ namespace Akka.Coordination.Azure
                         leaseName,
                         _ownerName);
                     who.Tell(LeaseAcquired.Instance);
-                    return GoTo(Granted.Instance).Using(new GrantedVersion(version, leaseLost));
+                    return GoTo(Granted.Instance).Using(new GrantedVersion(version, leaseLost, _utcNow()));
                 }
                 
                 if (HasLeaseTimedOut(time))
@@ -340,7 +345,7 @@ namespace Akka.Coordination.Azure
                     if (oldVersion == response.Value.Version)
                         throw new LeaseException(
                             $"Requirement failed: Update response from Azure Blob should not return the same version: Response: {response.Value}. Client: {data}");
-                    var operationDuration = DateTime.UtcNow - operationStartTime;
+                    var operationDuration = _utcNow() - operationStartTime;
                     if (operationDuration > new TimeSpan(settings.TimeoutSettings.HeartbeatTimeout.Ticks / 2))
                     {
                         _log.Warning("API server took too long to respond to update: {0} ms. ",
@@ -351,7 +356,7 @@ namespace Akka.Coordination.Azure
 
                     localGranted.GetAndSet(true);
                     who.Tell(LeaseAcquired.Instance);
-                    return GoTo(Granted.Instance).Using(new GrantedVersion(response.Value.Version, leaseLost));
+                    return GoTo(Granted.Instance).Using(new GrantedVersion(response.Value.Version, leaseLost, _utcNow()));
                 }
 
                 var leftResponse = ((Left<LeaseResource, LeaseResource>) evt).Value;
@@ -401,7 +406,7 @@ namespace Akka.Coordination.Azure
                         if(_log.IsDebugEnabled)
                             _log.Debug("Heartbeat: lease time updated: Version {0}", resource.Value.Version);
                         Timers!.StartSingleTimer("heartbeat", Heartbeat.Instance, settings.TimeoutSettings.HeartbeatInterval);
-                        return Stay().Using(gv.Copy(version: resource.Value.Version, lastSuccessfulHeartbeat: DateTime.UtcNow));
+                        return Stay().Using(gv.Copy(version: resource.Value.Version, lastSuccessfulHeartbeat: _utcNow()));
                     
                     case WriteResponse {Response: Left<LeaseResource, LeaseResource> resource}:
                         if (string.Equals(resource.Value.Owner, _ownerName, StringComparison.Ordinal))
@@ -414,7 +419,7 @@ namespace Akka.Coordination.Azure
                                 "Updating version from {1} to {2} and continuing.",
                                 leaseName, version, resource.Value.Version);
                             Timers!.StartSingleTimer("heartbeat", Heartbeat.Instance, settings.TimeoutSettings.HeartbeatInterval);
-                            return Stay().Using(gv.Copy(version: resource.Value.Version, lastSuccessfulHeartbeat: DateTime.UtcNow));
+                            return Stay().Using(gv.Copy(version: resource.Value.Version, lastSuccessfulHeartbeat: _utcNow()));
                         }
                         _log.Warning("Conflict during heartbeat to lease {0}. Lease assumed to be released.", resource.Value);
                         localGranted.GetAndSet(false);
@@ -422,7 +427,7 @@ namespace Akka.Coordination.Azure
                         return GoTo(Idle.Instance).Using(ReadRequired.Instance);
                     
                     case Status.Failure failure:
-                        var timeSinceLastHeartbeat = DateTime.UtcNow - gv.LastSuccessfulHeartbeat;
+                        var timeSinceLastHeartbeat = _utcNow() - gv.LastSuccessfulHeartbeat;
                         if (timeSinceLastHeartbeat < _timeoutOffset - settings.TimeoutSettings.HeartbeatInterval)
                         {
                             _log.Warning(failure.Cause,
@@ -441,7 +446,7 @@ namespace Akka.Coordination.Azure
                     case Release _:
                         _client.UpdateLeaseResource(leaseName, "", version)
                             .PipeTo(Self, success: result => new WriteResponse(result), failure: FlattenAggregateException);
-                        return GoTo(Releasing.Instance).Using(new OperationInProgress(Sender, version, leaseLost));
+                        return GoTo(Releasing.Instance).Using(new OperationInProgress(Sender, version, leaseLost, _utcNow()));
                     
                     case Acquire acquire:
                         Sender.Tell(LeaseAcquired.Instance);
@@ -577,11 +582,11 @@ namespace Akka.Coordination.Azure
         {
             _client.UpdateLeaseResource(_leaseName, _ownerName, version)
                 .PipeTo(Self, success: result => new WriteResponse(result), failure: FlattenAggregateException);
-            return GoTo(Granting.Instance).Using(new OperationInProgress(reply, version, leaseLost));
+            return GoTo(Granting.Instance).Using(new OperationInProgress(reply, version, leaseLost, _utcNow()));
         }
 
         private bool HasLeaseTimedOut(DateTimeOffset leaseTime)
-            => DateTimeOffset.UtcNow > leaseTime + _timeoutOffset;
+            => new DateTimeOffset(_utcNow()) > leaseTime + _timeoutOffset;
         
         public ITimerScheduler Timers { get; set; } 
     }
