@@ -106,6 +106,7 @@ public sealed class EcsServiceDiscoverySpec
         {
             DescribeCalls++;
             Assert.InRange(request.Tasks.Count, 1, 100);
+            Assert.Contains(TaskField.TAGS.Value, request.Include);
             return Task.FromResult(new DescribeTasksResponse
             {
                 Tasks = request.Tasks.Select(id => new Amazon.ECS.Model.Task
