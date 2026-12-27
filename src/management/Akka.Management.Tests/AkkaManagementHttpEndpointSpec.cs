@@ -19,12 +19,9 @@ namespace Akka.Management.Tests
 {
     internal class HttpManagementEndpointSpecRoutesDotNetDsl : HttpModuleBase, IManagementRouteProvider
     {
-        public static bool Started { get; set; }
-
         public HttpManagementEndpointSpecRoutesDotNetDsl(ActorSystem system)
         {
             Logging.GetLogger(system, this).Info($"{nameof(HttpManagementEndpointSpecRoutesDotNetDsl)} route started");
-            Started = true;
         }
         
         public Route[] Routes(ManagementRouteProviderSettings settings)
@@ -44,12 +41,9 @@ namespace Akka.Management.Tests
     
     internal class HttpManagementEndpointSpecRoutesNetFxDsl : HttpModuleBase, IManagementRouteProvider
     {
-        public static bool Started { get; set; }
-
         public HttpManagementEndpointSpecRoutesNetFxDsl(ActorSystem system)
         {
             Logging.GetLogger(system, this).Info($"{nameof(HttpManagementEndpointSpecRoutesNetFxDsl)} route started");
-            Started = true;
         }
         
         public Route[] Routes(ManagementRouteProviderSettings settings)
@@ -101,22 +95,30 @@ namespace Akka.Management.Tests
                     RouteProviders = { ["test1"] = null! }
                 }));
 
-            HttpManagementEndpointSpecRoutesDotNetDsl.Started = false;
-            HttpManagementEndpointSpecRoutesNetFxDsl.Started = false;
-            
             var system = ActorSystem.Create("test", setup);
-            var extSystem = (ExtendedActorSystem)system;
-            var logger = extSystem.SystemActorOf(Props.Create(() => new TestOutputLogger(_output)), "log-test");
-            logger.Tell(new InitializeLogger(system.EventStream));
-            
-            var management = AkkaManagement.Get(system);
-            Assert.Contains(new NamedRouteProvider("test1", null), management.Settings.Http.RouteProviders);
-            Assert.Contains(new NamedRouteProvider("test2",
-                "Akka.Management.Tests.HttpManagementEndpointSpecRoutesNetFxDsl, Akka.Management.Tests"), management.Settings.Http.RouteProviders);
+            try
+            {
+                var extSystem = (ExtendedActorSystem)system;
+                var logger = extSystem.SystemActorOf(Props.Create(() => new TestOutputLogger(_output)), "log-test");
+                logger.Tell(new InitializeLogger(system.EventStream));
 
-            await management.Start();
-            Assert.False(HttpManagementEndpointSpecRoutesDotNetDsl.Started);
-            Assert.True(HttpManagementEndpointSpecRoutesNetFxDsl.Started);
+                var management = AkkaManagement.Get(system);
+                Assert.Contains(new NamedRouteProvider("test1", null), management.Settings.Http.RouteProviders);
+                Assert.Contains(new NamedRouteProvider("test2",
+                    "Akka.Management.Tests.HttpManagementEndpointSpecRoutesNetFxDsl, Akka.Management.Tests"), management.Settings.Http.RouteProviders);
+
+                await management.Start();
+
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var disabledRoute = await client.GetAsync($"http://127.0.0.1:{httpPort}/dotnet");
+                using var enabledRoute = await client.GetAsync($"http://127.0.0.1:{httpPort}/netfx");
+                Assert.Equal(HttpStatusCode.NotFound, disabledRoute.StatusCode);
+                Assert.Equal(HttpStatusCode.OK, enabledRoute.StatusCode);
+            }
+            finally
+            {
+                await system.Terminate();
+            }
         }
         
         [Fact]
