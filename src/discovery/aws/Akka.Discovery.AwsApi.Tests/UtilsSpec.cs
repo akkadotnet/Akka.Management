@@ -222,26 +222,6 @@ namespace Akka.Discovery.AwsApi.Tests
                         new Tag{Key = "c", Value = "d"},
                     }
                 },
-                new object[]
-                {
-                    new List<Tag>
-                    {
-                        new Tag{Key = "a", Value = "b"},
-                        new Tag{Key = "b", Value = "c"},
-                        new Tag{Key = "b", Value = "c"},
-                        new Tag{Key = "c", Value = "d"},
-                    }, 
-                    new List<Tag>
-                    {
-                        new Tag{Key = "a", Value = "b"},
-                        new Tag{Key = "b", Value = "c"},
-                    },
-                    new List<Tag>
-                    {
-                        new Tag{Key = "b", Value = "c"},
-                        new Tag{Key = "c", Value = "d"},
-                    }
-                },
             };
 
             foreach (var ip in data)

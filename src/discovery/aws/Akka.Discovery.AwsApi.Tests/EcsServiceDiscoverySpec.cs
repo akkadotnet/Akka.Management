@@ -59,7 +59,7 @@ public sealed class EcsServiceDiscoverySpec
         var production = new Tag { Key = "environment", Value = "production" };
         var cluster = new Tag { Key = "aws:ecs:clusterName", Value = "cluster" };
         var service = new Tag { Key = "aws:ecs:serviceName", Value = "service" };
-        using var client = new FakeEcsClient(6)
+        using var client = new FakeEcsClient(6, expectTags: filter)
         {
             Tags =
             [
@@ -87,17 +87,32 @@ public sealed class EcsServiceDiscoverySpec
         Assert.Equal(missing.Count == 0, EcsServiceDiscovery.MatchesTags(taskTags, configured.ToArray()));
     }
 
-    [Fact(DisplayName = "ECS should consume each task tag at most once")]
-    public void Should_RequireDistinctMatches_When_DuplicatesAreConfigured()
+    [Fact(DisplayName = "ECS should match a single required tag by both key and value")]
+    public void Should_RequireMatchingKeyAndValue_When_OneTagIsConfigured()
     {
-        var app = new Tag { Key = "app", Value = "demo" };
-        var env = new Tag { Key = "env", Value = "test" };
-        Assert.True(EcsServiceDiscovery.MatchesTags([env, app, app], [app, env, app]));
-        Assert.False(EcsServiceDiscovery.MatchesTags([env, app], [app, app]));
-        Assert.True(EcsServiceDiscovery.MatchesTags(Enumerable.Repeat(env, 128).Append(app).ToList(), [app]));
+        Tag[] required = [new Tag { Key = "env", Value = "prod" }];
+        var tags = new List<Tag>
+        {
+            new() { Key = "env", Value = "test" },
+            new() { Key = "team", Value = "prod" }
+        };
+
+        Assert.False(EcsServiceDiscovery.MatchesTags(tags, required));
+        tags[0].Value = "prod";
+        Assert.True(EcsServiceDiscovery.MatchesTags(tags, required));
     }
 
-    private sealed class FakeEcsClient(int count)
+    [Fact(DisplayName = "ECS should match required tags in any order among extra task tags")]
+    public void Should_MatchRequiredTags_When_TaskHasManyUniqueTags()
+    {
+        var tags = Enumerable.Range(1, 50)
+            .Select(i => new Tag { Key = $"key-{i}", Value = "value" })
+            .ToList();
+
+        Assert.True(EcsServiceDiscovery.MatchesTags(tags, [tags[^1], tags[0]]));
+    }
+
+    private sealed class FakeEcsClient(int count, bool expectTags = false)
         : AmazonECSClient(new AnonymousAWSCredentials(), RegionEndpoint.USEast1)
     {
         public List<List<Tag>>? Tags { get; init; }
@@ -120,12 +135,13 @@ public sealed class EcsServiceDiscoverySpec
         {
             DescribeCalls++;
             Assert.InRange(request.Tasks.Count, 1, 100);
-            Assert.Contains(TaskField.TAGS.Value, request.Include);
+            var includesTags = request.Include?.Contains(TaskField.TAGS.Value) == true;
+            Assert.Equal(expectTags, includesTags);
             return Task.FromResult(new DescribeTasksResponse
             {
                 Tasks = request.Tasks.Select(id => new Amazon.ECS.Model.Task
                 {
-                    Tags = Tags?[int.Parse(id) - 1] ?? [],
+                    Tags = includesTags ? Tags?[int.Parse(id) - 1] ?? [] : null,
                     Containers = Containers ?? [new Container
                     {
                         NetworkInterfaces = [new NetworkInterface { PrivateIpv4Address = $"10.0.0.{id}" }]

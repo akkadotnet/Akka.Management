@@ -69,6 +69,7 @@ namespace Akka.Discovery.AwsApi.Ecs
             CancellationToken token)
         {
             const int batchSize = 100;
+            var filterByTags = tags.Length > 0;
             var taskArns = await ListTaskArns(ecsClient, cluster, serviceName, token);
             var addresses = new List<ResolvedTarget>(taskArns.Count);
             for (var offset = 0; offset < taskArns.Count; offset += batchSize)
@@ -79,14 +80,14 @@ namespace Akka.Discovery.AwsApi.Ecs
                     Tasks = taskArns.Count <= batchSize
                         ? taskArns
                         : taskArns.GetRange(offset, Math.Min(batchSize, taskArns.Count - offset)),
-                    Include = [TaskField.TAGS]
+                    Include = filterByTags ? [TaskField.TAGS] : null
                 }, token);
                 if (token.IsCancellationRequested)
                     break;
 
                 foreach (var task in response.Tasks)
                 {
-                    if (!MatchesTags(task.Tags, tags))
+                    if (filterByTags && !MatchesTags(task.Tags, tags))
                         continue;
 
                     // Sidecars commonly share the task IP.
@@ -112,26 +113,20 @@ namespace Akka.Discovery.AwsApi.Ecs
 
         internal static bool MatchesTags(List<Tag> taskTags, ReadOnlySpan<Tag> configuredTags)
         {
-            if (configuredTags.IsEmpty)
-                return true;
-            if (configuredTags.Length > taskTags.Count)
-                return false;
-
-            // Each required tag consumes one task tag. Extra tags, including ECS-managed tags, are allowed.
-            Span<bool> used = taskTags.Count <= 128
-                ? stackalloc bool[taskTags.Count]
-                : new bool[taskTags.Count];
-            used.Clear();
             foreach (var required in configuredTags)
             {
-                var index = 0;
-                while (index < taskTags.Count && (used[index] || !TagComparer.Equals(required, taskTags[index])))
-                    index++;
+                var matched = false;
+                foreach (var tag in taskTags)
+                {
+                    if (TagComparer.Equals(required, tag))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
 
-                if (index == taskTags.Count)
+                if (!matched)
                     return false;
-
-                used[index] = true;
             }
 
             return true;
