@@ -1,5 +1,7 @@
-## Unreleased
+#### 1.6.0-rc.1 December 27th 2026 ####
 
+* Built against [Akka.NET and Akka.Hosting 1.6.0-rc.1](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-rc.1). Akka.NET now requires serializer bindings by default. See the [Akka.NET 1.6 upgrade guide](https://github.com/akkadotnet/akka.net/blob/1.6.0-rc.1/GETTING_STARTED_V1.6.md) if your application relied on the JSON fallback.
+* AWS ECS discovery skips task tag requests when no tag filter is configured, reducing AWS API calls. ([#3534](https://github.com/akkadotnet/Akka.Management/pull/3534))
 * **AWS ECS discovery behavior change** ([#3535](https://github.com/akkadotnet/Akka.Management/issues/3535)). Tasks must now carry every configured tag. Additional task tags no longer exclude them, and an empty filter allows tagged and untagged tasks. Before upgrading, check that all intended tasks carry the required tags. If you relied on an empty list to select only untagged tasks, give those tasks a shared tag and configure it as a filter.
 
 #### 1.6.0-beta10 December 23rd 2026 ####
