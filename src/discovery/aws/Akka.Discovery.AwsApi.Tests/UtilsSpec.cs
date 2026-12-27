@@ -5,6 +5,8 @@
 // </copyright>
 //-----------------------------------------------------------------------
 
+#nullable enable
+
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -274,6 +276,9 @@ namespace Akka.Discovery.AwsApi.Tests
                 new object[]{IPAddress.Parse("129.10.240.5"), false},
                 
                 new object[]{IPAddress.Parse("::1"), true},
+                new object[]{IPAddress.Parse("::1%3"), true},
+                new object[]{IPAddress.Parse("::ffff:127.0.0.1"), false},
+                new object[]{IPAddress.Parse("::"), false},
                 new object[]{IPAddress.Parse("0:0:0:0:0:ffff:ff00:1"), false},
                 new object[]{IPAddress.Parse("::100"), false},
                 new object[]{IPAddress.Parse("1::1"), false},
@@ -292,6 +297,8 @@ namespace Akka.Discovery.AwsApi.Tests
             {
                 new object[]{IPAddress.Parse("10.0.0.1"), true},
                 new object[]{IPAddress.Parse("10.0.0.8"), true},
+                new object[]{IPAddress.Parse("172.15.255.255"), false},
+                new object[]{IPAddress.Parse("172.32.0.0"), false},
                 new object[]{IPAddress.Parse("172.16.9.99"), true},
                 new object[]{IPAddress.Parse("172.16.0.1"), true},
                 new object[]{IPAddress.Parse("172.26.10.1"), true},
