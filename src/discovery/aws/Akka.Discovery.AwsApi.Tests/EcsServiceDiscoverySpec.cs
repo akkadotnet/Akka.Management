@@ -51,36 +51,50 @@ public sealed class EcsServiceDiscoverySpec
         Assert.Equal(expectedPerTask.Concat(expectedPerTask), targets.Select(t => t.Host));
     }
 
-    [Fact(DisplayName = "ECS should preserve tag matching including duplicate tags")]
-    public async Task Should_ConsumeEachConfiguredTagOnce_When_FilteringTasks()
+    [Theory(DisplayName = "ECS should require every configured tag and ignore extra task tags")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_FilterByRequiredTags_When_TasksHaveAdditionalTags(bool filter)
     {
-        var tag = new Tag { Key = "app", Value = "demo" };
-        using var client = new FakeEcsClient(4)
+        var production = new Tag { Key = "environment", Value = "production" };
+        var cluster = new Tag { Key = "aws:ecs:clusterName", Value = "cluster" };
+        var service = new Tag { Key = "aws:ecs:serviceName", Value = "service" };
+        using var client = new FakeEcsClient(6)
         {
-            Tags = [[], [tag], [tag, tag], [new Tag { Key = "app", Value = "other" }]]
+            Tags =
+            [
+                [production],
+                [new Tag { Key = "environment", Value = "staging" }],
+                [production, new Tag { Key = "team", Value = "payments" }],
+                [],
+                [cluster, service],
+                [cluster, production, service]
+            ]
         };
+
         var targets = await EcsServiceDiscovery.ResolveTargets(client, "cluster", "service",
-            [tag, new Tag { Key = "env", Value = "test" }],
+            filter ? [new Tag { Key = "environment", Value = "production" }] : [],
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { "10.0.0.1", "10.0.0.2" }, targets.Select(t => t.Host));
+        int[] expected = filter ? [1, 3, 6] : [1, 2, 3, 4, 5, 6];
+        Assert.Equal(expected.Select(i => $"10.0.0.{i}"), targets.Select(t => t.Host));
     }
 
-    [Theory(DisplayName = "ECS should match tasks with no unmatched tags")]
+    [Theory(DisplayName = "ECS should match when no configured tags are missing")]
     [MemberData(nameof(UtilsSpec.TagDataSource), MemberType = typeof(UtilsSpec))]
-    public void Should_Match_When_AllTaskTagsAreConfigured(List<Tag> taskTags, List<Tag> configured, List<Tag> unmatched)
+    public void Should_Match_When_AllConfiguredTagsArePresent(List<Tag> configured, List<Tag> taskTags, List<Tag> missing)
     {
-        Assert.Equal(unmatched.Count == 0, EcsServiceDiscovery.MatchesTags(taskTags, configured.ToArray()));
+        Assert.Equal(missing.Count == 0, EcsServiceDiscovery.MatchesTags(taskTags, configured.ToArray()));
     }
 
-    [Fact(DisplayName = "ECS should match duplicate tags independently of order")]
-    public void Should_Match_When_DuplicatesAreConfigured()
+    [Fact(DisplayName = "ECS should consume each task tag at most once")]
+    public void Should_RequireDistinctMatches_When_DuplicatesAreConfigured()
     {
         var app = new Tag { Key = "app", Value = "demo" };
         var env = new Tag { Key = "env", Value = "test" };
         Assert.True(EcsServiceDiscovery.MatchesTags([env, app, app], [app, env, app]));
-        Assert.False(EcsServiceDiscovery.MatchesTags([app], []));
-        Assert.True(EcsServiceDiscovery.MatchesTags([app], Enumerable.Repeat(env, 128).Append(app).ToArray()));
+        Assert.False(EcsServiceDiscovery.MatchesTags([env, app], [app, app]));
+        Assert.True(EcsServiceDiscovery.MatchesTags(Enumerable.Repeat(env, 128).Append(app).ToList(), [app]));
     }
 
     private sealed class FakeEcsClient(int count)

@@ -112,23 +112,23 @@ namespace Akka.Discovery.AwsApi.Ecs
 
         internal static bool MatchesTags(List<Tag> taskTags, ReadOnlySpan<Tag> configuredTags)
         {
-            if (taskTags.Count == 0)
+            if (configuredTags.IsEmpty)
                 return true;
-            if (taskTags.Count > configuredTags.Length)
+            if (configuredTags.Length > taskTags.Count)
                 return false;
 
-            // Each configured tag can match only once, even when the task has duplicate tags.
-            Span<bool> used = configuredTags.Length <= 128
-                ? stackalloc bool[configuredTags.Length]
-                : new bool[configuredTags.Length];
+            // Each required tag consumes one task tag. Extra tags, including ECS-managed tags, are allowed.
+            Span<bool> used = taskTags.Count <= 128
+                ? stackalloc bool[taskTags.Count]
+                : new bool[taskTags.Count];
             used.Clear();
-            foreach (var tag in taskTags)
+            foreach (var required in configuredTags)
             {
                 var index = 0;
-                while (index < configuredTags.Length && (used[index] || !TagComparer.Equals(tag, configuredTags[index])))
+                while (index < taskTags.Count && (used[index] || !TagComparer.Equals(required, taskTags[index])))
                     index++;
 
-                if (index == configuredTags.Length)
+                if (index == taskTags.Count)
                     return false;
 
                 used[index] = true;
