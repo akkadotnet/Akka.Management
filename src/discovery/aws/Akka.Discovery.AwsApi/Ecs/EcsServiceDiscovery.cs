@@ -5,9 +5,10 @@
 // </copyright>
 //-----------------------------------------------------------------------
 
+#nullable enable
+
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using System.Net;
 using System.Threading;
@@ -15,7 +16,6 @@ using System.Threading.Tasks;
 using Akka.Actor;
 using Amazon.ECS;
 using Amazon.ECS.Model;
-using EcsTask = Amazon.ECS.Model.Task;
 
 namespace Akka.Discovery.AwsApi.Ecs
 {
@@ -24,7 +24,7 @@ namespace Akka.Discovery.AwsApi.Ecs
         public static readonly EcsTagComparer TagComparer = new ();
         
         private readonly EcsServiceDiscoverySettings _settings;
-        private readonly ImmutableList<AwsTag> _tags;
+        private readonly Tag[] _tags;
 
         private AmazonECSClient? _clientDoNotUseDirectly;
 
@@ -51,47 +51,85 @@ namespace Akka.Discovery.AwsApi.Ecs
         public EcsServiceDiscovery(ExtendedActorSystem system, Configuration.Config config)
         {
             _settings = EcsServiceDiscoverySettings.Create(config);
-            _tags = _settings.Tags.Select(t => new AwsTag(t.Key, t.Value)).ToImmutableList();
+            _tags = _settings.Tags.ToArray();
         }
         
         public override async Task<Resolved> Lookup(Lookup lookup, TimeSpan resolveTimeout)
         {
             using var cts = new CancellationTokenSource(resolveTimeout);
-            var tasks = await ResolveTasks(
-                ecsClient: EcsClient,
-                cluster: _settings.Cluster,
-                serviceName: lookup.ServiceName,
-                tags: _tags,
-                token: cts.Token);
-
-            var addresses = new List<ResolvedTarget>();
-            foreach (var task in tasks)
-            {
-                foreach (var container in task.Containers)
-                {
-                    foreach (var networkInterface in container.NetworkInterfaces)
-                    {
-                        var address = networkInterface.PrivateIpv4Address;
-                        var parsed = IPAddress.TryParse(address, out var ip) ;
-                        addresses.Add(new ResolvedTarget(address, null, parsed ? ip : null));
-                    }
-                }
-            }
+            var addresses = await ResolveTargets(EcsClient, _settings.Cluster, lookup.ServiceName, _tags, cts.Token);
             return new Resolved(lookup.ServiceName, addresses);
         }
 
-        private static async Task<List<EcsTask>> ResolveTasks(
+        internal static async Task<List<ResolvedTarget>> ResolveTargets(
             AmazonECSClient ecsClient,
             string cluster,
             string serviceName,
-            ImmutableList<AwsTag> tags,
+            Tag[] tags,
             CancellationToken token)
         {
+            const int batchSize = 100;
+            var filterByTags = tags.Length > 0;
             var taskArns = await ListTaskArns(ecsClient, cluster, serviceName, token);
-            var tasks = await DescribeTasks(ecsClient, cluster, taskArns, token);
-            // only return tasks with the exact same tags as the filter
-            var tasksWithTags = tasks.Where(task => task.Tags.Select(t => new AwsTag(t.Key, t.Value)).Diff(tags).Count == 0).ToList();
-            return tasksWithTags;
+            var addresses = new List<ResolvedTarget>(taskArns.Count);
+            for (var offset = 0; offset < taskArns.Count; offset += batchSize)
+            {
+                var response = await ecsClient.DescribeTasksAsync(new DescribeTasksRequest
+                {
+                    Cluster = cluster,
+                    Tasks = taskArns.Count <= batchSize
+                        ? taskArns
+                        : taskArns.GetRange(offset, Math.Min(batchSize, taskArns.Count - offset)),
+                    Include = filterByTags ? [TaskField.TAGS] : null
+                }, token);
+                if (token.IsCancellationRequested)
+                    break;
+
+                foreach (var task in response.Tasks)
+                {
+                    if (filterByTags && !MatchesTags(task.Tags, tags))
+                        continue;
+
+                    // Sidecars commonly share the task IP.
+                    string? previousAddress = null;
+                    foreach (var container in task.Containers)
+                    {
+                        foreach (var networkInterface in container.NetworkInterfaces)
+                        {
+                            var address = networkInterface.PrivateIpv4Address;
+                            if (address != null && address == previousAddress)
+                                continue;
+
+                            previousAddress = address;
+                            IPAddress.TryParse(address, out var ip);
+                            addresses.Add(new ResolvedTarget(address, null, ip));
+                        }
+                    }
+                }
+            }
+
+            return addresses;
+        }
+
+        internal static bool MatchesTags(List<Tag> taskTags, ReadOnlySpan<Tag> configuredTags)
+        {
+            foreach (var required in configuredTags)
+            {
+                var matched = false;
+                foreach (var tag in taskTags)
+                {
+                    if (TagComparer.Equals(required, tag))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+
+                if (!matched)
+                    return false;
+            }
+
+            return true;
         }
 
         private static async Task<List<string>> ListTaskArns(
@@ -116,33 +154,6 @@ namespace Akka.Discovery.AwsApi.Ecs
                 accumulator.AddRange(listTaskResult.TaskArns);
                 listTaskRequest.NextToken = listTaskResult.NextToken;
             } while (listTaskRequest.NextToken != null);
-
-            return accumulator;
-        }
-
-        private static async Task<List<EcsTask>> DescribeTasks(
-            AmazonECSClient ecsClient,
-            string cluster,
-            List<string> taskArns,
-            CancellationToken token)
-        {
-            var include = new List<string> {TaskField.TAGS};
-            var accumulator = new List<EcsTask>();
-            // split batch into chunks of 100 requests
-            var lists = taskArns.ChunkBy(100); 
-            foreach (var arns in lists)
-            {
-                var response = await ecsClient.DescribeTasksAsync(new DescribeTasksRequest
-                {
-                    Cluster = cluster, 
-                    Tasks = arns.ToList(),
-                    Include = include
-                }, token);
-                if (token.IsCancellationRequested)
-                    break;
-                
-                accumulator.AddRange(response.Tasks);
-            }
 
             return accumulator;
         }

@@ -1,3 +1,7 @@
+## Unreleased
+
+* **AWS ECS discovery behavior change** ([#3535](https://github.com/akkadotnet/Akka.Management/issues/3535)). Tasks must now carry every configured tag. Additional task tags no longer exclude them, and an empty filter allows tagged and untagged tasks. Before upgrading, check that all intended tasks carry the required tags. If you relied on an empty list to select only untagged tasks, give those tasks a shared tag and configure it as a filter.
+
 #### 1.6.0-beta10 December 23rd 2026 ####
 
 * Built against [Akka.NET v1.6.0-beta10](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-beta10) and Akka.Hosting 1.6.0-beta10. No source changes were needed. Akka.NET 1.6.0-beta10 changes the default `Ask` timeout from infinite to 5 seconds; read its release notes before upgrading.

@@ -376,11 +376,11 @@ For _Cluster.Bootstrap_, you will need to set `ClusterBootstrapSetup.ContactPoin
 - In general, for the ECS task instances to “talk to each other” (necessary for forming a cluster), they need to be in the same security group and the proper rules have to be set. See the docs for Task Networking with the awsvpc Network Mode.
 - Because of how _awsvpc_ mode is set up, _Akka.Remote_ and _Akka.Management_ may not be able to automatically determine the host address via DNS resolution. To address this, you will need to set these settings manually using the provided `AwsEcsDiscovery.GetContainerAddress()` static utility method. Please check the [code example](https://github.com/akkadotnet/Akka.Management/blob/798a73fb84288294cd82d6697f0e943acac9f2cb/src/discovery/examples/Aws.Ecs/Program.cs#L51-L66) on how to do this.
 - Because ECS service discovery can only discover IP addresses (not ports) you’ll need to set _akka.management.cluster.bootstrap.contact-point.fallback-port = 8558_, where 8558 is whatever port you choose to bind _Akka.Management_ to.
-- You can set additional filters to only discover nodes with specific tag values in your application.conf file, in the akka.discovery.aws-api-ecs-async.tags key. An empty list of tags will not filter any nodes out.
+- Set `akka.discovery.aws-api-ecs.tags` to require specific tags. A task must contain every configured key/value pair. Extra tags, including ECS-managed tags such as `aws:ecs:clusterName`, are ignored. The default empty list allows all tasks in the service regardless of tags.
 
   For example:
   ```text
-  akka.discovery.aws-api-ecs-async { 
+  akka.discovery.aws-api-ecs {
     tags = [ 
       { key = "environment", value = "staging" }, 
       { key = "deployment-side", value = "blue" } 

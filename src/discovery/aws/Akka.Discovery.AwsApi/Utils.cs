@@ -5,6 +5,8 @@
 // </copyright>
 //-----------------------------------------------------------------------
 
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,36 +20,23 @@ namespace Akka.Discovery.AwsApi
     {
         public static bool IsLoopbackAddress(this IPAddress address)
         {
-            var bytes = address.GetAddressBytes();
-            
-            if (address.AddressFamily == AddressFamily.InterNetworkV6)
-            {
-                var test = (byte) 0;
-                for(var i=0; i<15; i++)
-                {
-                    test |= bytes[i];
-                }
+            if (address.AddressFamily == AddressFamily.InterNetwork)
+                return IPAddress.IsLoopback(address);
 
-                return test == 0x00 && bytes[15] == 0x01;
-            }
-            
-            /* 127.x.x.x */
-            return bytes[0] == 127;
+            // Compare only the IPv6 bytes, ignoring scope and excluding mapped IPv4.
+            Span<byte> bytes = stackalloc byte[16];
+            return address.TryWriteBytes(bytes, out _) && bytes[15] == 1 && !bytes[..15].ContainsAnyExcept((byte)0);
         }
-        
+
         public static bool IsSiteLocalAddress(this IPAddress address)
         {
             if (address.AddressFamily == AddressFamily.InterNetworkV6)
                 return address.IsIPv6SiteLocal;
-            var raw = address.GetAddressBytes();
-            
-            // refer to RFC 1918
-            // 10/8 prefix
-            // 172.16/12 prefix
-            // 192.168/16 prefix
-            return (raw[0] & 0xFF) == 10
-                   || ((raw[0] & 0xFF) == 172 && (raw[1] & 0xF0) == 16)
-                   || ((raw[0] & 0xFF) == 192 && (raw[1] & 0xFF) == 168);
+
+            Span<byte> bytes = stackalloc byte[4];
+            return address.TryWriteBytes(bytes, out _) && (bytes[0] == 10
+                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168));
         }
     }
     

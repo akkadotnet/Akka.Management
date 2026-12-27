@@ -32,8 +32,8 @@ public class EcsServiceDiscoveryOptions: IDiscoveryOptions
     
     /// <summary>
     ///     Optional. A list of <see cref="Tag"/> used to filter the ECS cluster tasks.
-    ///     The task must have the same exact list of tags to be considered as potential contact point by the
-    ///     discovery module.
+    ///     Tasks must contain every configured key/value pair. Extra task tags are ignored.
+    ///     An empty list disables tag filtering.
     /// </summary>
     public IEnumerable<Tag>? Tags { get; set; }
 
