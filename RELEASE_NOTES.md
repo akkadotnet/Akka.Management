@@ -1,4 +1,4 @@
-#### Unreleased ####
+## Unreleased
 
 * **AWS ECS discovery behavior change** ([#3535](https://github.com/akkadotnet/Akka.Management/issues/3535)). Tasks must now carry every configured tag. Additional task tags no longer exclude them, and an empty filter allows tagged and untagged tasks. Before upgrading, check that all intended tasks carry the required tags. If you relied on an empty list to select only untagged tasks, give those tasks a shared tag and configure it as a filter.
 
