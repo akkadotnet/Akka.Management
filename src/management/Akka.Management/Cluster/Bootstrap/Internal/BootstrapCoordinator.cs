@@ -283,15 +283,6 @@ namespace Akka.Management.Cluster.Bootstrap.Internal
                         StartSingleDiscoveryTimer(); // keep looking in case other nodes join the discovery
                         return true;
 
-#pragma warning disable CS0618
-                    case Failure ex:
-#pragma warning restore CS0618
-                        _log.Warning(ex.Exception, "Resolve attempt failed! Cause: {0}", ex.Exception);
-                        _lastContactObservation = null;
-                        BackoffDiscoveryInterval();
-                        StartSingleDiscoveryTimer();
-                        return true;
-
                     case Actor.Status.Failure ex:
                         _log.Warning(ex.Cause, "Resolve attempt failed! Cause: {0}", ex.Cause);
                         _lastContactObservation = null;
