@@ -2,10 +2,11 @@
   <PropertyGroup>
     <Copyright>Copyright © 2013-$([System.DateTime]::Now.Year) Akka.NET Team</Copyright>
     <Authors>Akka.NET Team</Authors>
-    <VersionPrefix>1.6.0-rc.1</VersionPrefix>
-    <PackageReleaseNotes>* Built against [Akka.NET and Akka.Hosting 1.6.0-rc.1](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-rc.1). Akka.NET now requires serializer bindings by default. See the [Akka.NET 1.6 upgrade guide](https://github.com/akkadotnet/akka.net/blob/1.6.0-rc.1/GETTING_STARTED_V1.6.md) if your application relied on the JSON fallback.
-* AWS ECS discovery skips task tag requests when no tag filter is configured, reducing AWS API calls. ([#3534](https://github.com/akkadotnet/Akka.Management/pull/3534))
-* **AWS ECS discovery behavior change** ([#3535](https://github.com/akkadotnet/Akka.Management/issues/3535)). Tasks must now carry every configured tag. Additional task tags no longer exclude them, and an empty filter allows tagged and untagged tasks. Before upgrading, check that all intended tasks carry the required tags. If you relied on an empty list to select only untagged tasks, give those tasks a shared tag and configure it as a filter.</PackageReleaseNotes>
+    <VersionPrefix>1.6.0-rc.2</VersionPrefix>
+    <PackageReleaseNotes>* Built against [Akka.NET and Akka.Hosting 1.6.0-rc.2](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-rc.2). Read its release notes before upgrading, because it removes deprecated APIs and changes some defaults.
+* **Akka.Hosting behavior change:** the process exit code now matches the shutdown reason. A downed node exits with 3 instead of -1, and a failed cluster join exits with 4 instead of 0. Check any Kubernetes restart policy, alert or script that acts on the old codes. ([akka.net#9367](https://github.com/akkadotnet/akka.net/pull/9367))
+* Cluster Sharding fixes for shards that use a lease, including the Kubernetes and Azure leases in this repository. A shard that loses its lease during a hand-off now stops its entities at once, so the same entity no longer keeps running on two nodes. The old node also confirms a hand-off before it releases the lease. If the new node asks for the lease before then, it tries again after the lease retry interval. ([akka.net#9411](https://github.com/akkadotnet/akka.net/pull/9411), [akka.net#9412](https://github.com/akkadotnet/akka.net/pull/9412))
+* Cluster Bootstrap no longer uses the obsolete `Akka.Actor.Failure` type, which Akka.NET plans to remove in v1.7. Failed lookups are handled as before. ([#3538](https://github.com/akkadotnet/Akka.Management/pull/3538))</PackageReleaseNotes>
     <PackageIcon>akkalogo.png</PackageIcon>
     <PackageProjectUrl>https://github.com/akkadotnet/Akka.Management</PackageProjectUrl>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
