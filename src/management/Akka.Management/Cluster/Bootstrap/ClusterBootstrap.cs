@@ -149,7 +149,8 @@ namespace Akka.Management.Cluster.Bootstrap
                 return;
             }
             
-            var settingsSeedNodes = Akka.Cluster.Cluster.Get(_system).Settings.SeedNodes; 
+            var clusterSettings = Akka.Cluster.Cluster.Get(_system).Settings;
+            var settingsSeedNodes = clusterSettings.SeedNodes;
             if (!settingsSeedNodes.IsEmpty)
             {
                 _log.Warning(
@@ -162,6 +163,14 @@ namespace Akka.Management.Cluster.Bootstrap
 
             if (_bootstrapStep.CompareAndSet(Internal.NotRunning.Instance, Internal.Initializing.Instance))
             {
+                if (clusterSettings.ShutdownAfterUnsuccessfulJoinSeedNodes is null)
+                {
+                    _log.Warning(
+                        "Cluster Bootstrap is starting with akka.cluster.shutdown-after-unsuccessful-join-seed-nodes = off. " +
+                        "A node can retry stale seed nodes indefinitely. Set this timeout to 30s to shut down after an unsuccessful join " +
+                        "so the orchestrator can restart the node and run discovery again.");
+                }
+
                 _log.Info("Initiating bootstrap procedure using {0} method...",
                     Settings.ContactPointDiscovery.DiscoveryMethod);
                 
