@@ -100,15 +100,16 @@ This can be used to provide additional safety during restarts and redeploys whil
 Without new cluster formation disabled, an isolated set of nodes could form a new cluster, creating a split-brain.
 
 ### Recommended Configuration
-When using the bootstrap module, there are some underlying Akka Cluster settings that should be specified to ensure that
-your deployment is robust.
+Starting with 1.6, Akka.Hosting's `WithClusterBootstrap()` defaults
+`akka.cluster.shutdown-after-unsuccessful-join-seed-nodes` to 30 seconds. If the node cannot join the
+discovered seed nodes within this time, it runs Coordinated Shutdown. An orchestrator such as Kubernetes
+can then restart the application so Bootstrap discovers seed nodes again.
 
-Since the target environments for this module are dynamic, that is, instances can come and go, failure needs to be considered.
-The following configuration will result in your application being shut down after 30 seconds if it is unable to join the
-discovered seed nodes. In this case, the orchestrator (i.e. Kubernetes or Marathon) will restart your node and the operation will
-(presumably) eventually succeed. You will want to specify the following in your HOCON configuration:
+For HOCON-only startup, configure the timeout explicitly. With Akka.Hosting, supply an override before
+`WithClusterBootstrap()` or add it with `HoconAddMode.Prepend`. Set the timeout to a different duration
+for slower deployments, or to `off` to keep retrying the seed nodes indefinitely.
 
-```
+```hocon
 akka.cluster.shutdown-after-unsuccessful-join-seed-nodes = 30s
 ```
 
