@@ -6,12 +6,16 @@
 
 using System;
 using Akka.Actor;
+using Akka.Configuration;
 using Akka.Hosting;
 
 namespace Akka.Management.Cluster.Bootstrap
 {
     public static class AkkaHostingExtensions
     {
+        private static readonly Config SeedJoinTimeoutFallback = ConfigurationFactory.ParseString(
+            "akka.cluster.shutdown-after-unsuccessful-join-seed-nodes = 30s");
+
         /// <summary>
         ///     Adds Akka.Management.Cluster.Bootstrap support to the <see cref="ActorSystem"/>.
         /// </summary>
@@ -171,6 +175,7 @@ namespace Akka.Management.Cluster.Bootstrap
         
             options.Apply(builder);
             builder.AddHocon(ClusterBootstrap.DefaultConfiguration(), HoconAddMode.Append);
+            builder.AddHocon(SeedJoinTimeoutFallback, HoconAddMode.Append);
             
             return builder;
         }

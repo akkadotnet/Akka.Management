@@ -95,6 +95,43 @@ namespace Akka.Management.Tests.Cluster.Bootstrap
             await host.StopAsync();
         }
 
+        [Theory(DisplayName = "WithClusterBootstrap defaults the seed join timeout to 30 seconds and honors configured values")]
+        [InlineData(false, null, false, null)]
+        [InlineData(true, null, false, 30)]
+        [InlineData(true, "off", true, null)]
+        [InlineData(true, "off", false, null)]
+        [InlineData(true, "45s", true, 45)]
+        [InlineData(true, "45s", false, 45)]
+        public async Task Should_ApplySeedJoinTimeout_WhenBootstrapIsConfigured(
+            bool enableBootstrap, string? configuredTimeout, bool configureBeforeBootstrap, int? expectedSeconds)
+        {
+            using var host = await StartHost(builder =>
+            {
+                var hocon = $"akka.cluster.shutdown-after-unsuccessful-join-seed-nodes = {configuredTimeout}";
+
+                if (configuredTimeout is not null && configureBeforeBootstrap)
+                    builder.AddHocon(hocon, HoconAddMode.Append);
+
+                if (enableBootstrap)
+                    builder.WithClusterBootstrap(autoStart: false);
+
+                if (configuredTimeout is not null && !configureBeforeBootstrap)
+                    builder.AddHocon(hocon, HoconAddMode.Prepend);
+            });
+
+            try
+            {
+                var system = host.Services.GetRequiredService<ActorSystem>();
+                var settings = Akka.Cluster.Cluster.Get(system).Settings;
+                TimeSpan? expectedTimeout = expectedSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
+                Assert.Equal(expectedTimeout, settings.ShutdownAfterUnsuccessfulJoinSeedNodes);
+            }
+            finally
+            {
+                await host.StopAsync();
+            }
+        }
+
         public static IEnumerable<object[]> StartupFactory()
         {
             var startups = new (string, Action<AkkaConfigurationBuilder>)[]
