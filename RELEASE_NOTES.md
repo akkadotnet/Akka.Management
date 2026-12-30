@@ -1,3 +1,10 @@
+#### 1.6.0-rc.2 December 29th 2026 ####
+
+* Built against [Akka.NET and Akka.Hosting 1.6.0-rc.2](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-rc.2). Read its release notes before upgrading, because it removes deprecated APIs and changes some defaults.
+* **Akka.Hosting behavior change:** the process exit code now matches the shutdown reason. A downed node exits with 3 instead of -1, and a failed cluster join exits with 4 instead of 0. Check any Kubernetes restart policy, alert or script that acts on the old codes. ([akka.net#9367](https://github.com/akkadotnet/akka.net/pull/9367))
+* Cluster Sharding fixes for shards that use a lease, including the Kubernetes and Azure leases in this repository. A shard that loses its lease during a hand-off now stops its entities at once, so the same entity no longer keeps running on two nodes. The old node also confirms a hand-off before it releases the lease. If the new node asks for the lease before then, it tries again after the lease retry interval. ([akka.net#9411](https://github.com/akkadotnet/akka.net/pull/9411), [akka.net#9412](https://github.com/akkadotnet/akka.net/pull/9412))
+* Cluster Bootstrap no longer uses the obsolete `Akka.Actor.Failure` type, which Akka.NET plans to remove in v1.7. Failed lookups are handled as before. ([#3538](https://github.com/akkadotnet/Akka.Management/pull/3538))
+
 #### 1.6.0-rc.1 December 27th 2026 ####
 
 * Built against [Akka.NET and Akka.Hosting 1.6.0-rc.1](https://github.com/akkadotnet/akka.net/releases/tag/1.6.0-rc.1). Akka.NET now requires serializer bindings by default. See the [Akka.NET 1.6 upgrade guide](https://github.com/akkadotnet/akka.net/blob/1.6.0-rc.1/GETTING_STARTED_V1.6.md) if your application relied on the JSON fallback.
